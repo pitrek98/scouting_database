@@ -13,6 +13,9 @@ The application demonstrates an end-to-end data engineering and analytics workfl
 - **Database Browser & Export:** Provides a full view of all stored scouting reports with one-click CSV export.
 - **Pre-Seeded Dataset:** Comes with a standalone `seed_db.py` script containing 50 realistic scouting reports across multiple positions, age groups, and Polish leagues.
 
+## Try it online
+The app runs at https://scouting-database.streamlit.app/. Test it anytime
+
 ## Run locally
 
 ### Create and activate a Python 3.12 virtual environment
