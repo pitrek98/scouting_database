@@ -7,6 +7,7 @@ import streamlit as st
 from pydantic import BaseModel, Field
 from google import genai
 from google.genai import types
+from seed_db import seed_database, DB_PATH
 
 # ---------------------------------------------------------
 # 1. PAGE CONFIG
@@ -20,71 +21,47 @@ DB_PATH = "scouting.db"
 MODEL_NAME = "gemini-3.5-flash-lite"
 
 # ---------------------------------------------------------
-# 2. DATABASE INITIALIZATION (SQLite)
+# 2. SAMPLE RAW NOTES (FOR QUICK DEMO)
 # ---------------------------------------------------------
+SAMPLE_NOTES = {
+    "— Select a sample note (optional) —": "",
+    "PL: 18-letni lewy obrońca (Lech II)": (
+        "Oglądałem Jana Kowalskiego z Lecha II (18 lat, lewonożny lewy obrońca) w meczu z Polonią Bytom na wyjeździe. "
+        "Bardzo szybki, agresywny w pressingu, świetne dośrodkowania z biegu. "
+        "W powietrzu przegrywa większość pojedynków i czasem łapie niepotrzebne żółte kartki przez spóźnione wślizgi. "
+        "Ocena 7.4/10, zdecydowanie na shortlistę."
+    ),
+    "EN: 21yo box-to-box midfielder (Wisła Płock)": (
+        "Scouted Jakub Adamski (Wisła Płock, 21, right-footed CM) at home vs Stal Rzeszów. "
+        "Relentless engine, covers huge spaces, progressive ball carrier who resists pressure well. "
+        "Final pass in the box is inconsistent and his weak foot shooting needs work. "
+        "Solid 7.8/10, recommend signing before his value rises."
+    ),
+    "PL: Doświadczony stoper, słabszy występ (Korona)": (
+        "Łukasz Majewski, 26 lat, prawonożny CB z Korony Kielce, mecz u siebie z Pogonią. "
+        "Dobry w pojedynkach główkowych i przy stałych fragmentach w obronie. "
+        "Niestety bardzo wolny na dużej przestrzeni, gubił linię spalonego i słabo wyprowadzał piłkę pod presją. "
+        "Ocena 5.8/10, raczej do odrzucenia (reject)."
+    ),
+    "EN: 19yo two-footed striker (Pogoń II)": (
+        "Watched Michał Krawczyk (19, ST, both-footed, Pogoń Szczecin II) away against Olimpia Grudziądz. "
+        "Clinical finisher with both feet, smart runs in behind, calm in 1v1 with the keeper. "
+        "Still needs to improve hold-up play against physical CBs and defensive pressing triggers. "
+        "8.2/10, strong shortlist candidate."
+    ),
+}
+
+# ---------------------------------------------------------
+# 3. DATABASE INITIALIZATION (SQLite)
+# ---------------------------------------------------------
+
 def get_conn():
     return sqlite3.connect(DB_PATH)
 
-def init_db():
-    with get_conn() as conn:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS scout_reports (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                player_name TEXT NOT NULL,
-                club TEXT,
-                age INTEGER,
-                position TEXT,
-                preferred_foot TEXT,
-                match_context TEXT,
-                rating REAL,
-                strengths TEXT,
-                weaknesses TEXT,
-                recommendation TEXT,
-                raw_note TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        """)
-        # Seed sample data only if table is empty
-        count = conn.execute("SELECT COUNT(*) FROM scout_reports").fetchone()[0]
-        if count == 0:
-            samples = [
-                (
-                    "Kacper Nowak", "Warta Poznań", 20, "RW", "Left",
-                    "vs Raków Częstochowa (Away)", 8.0,
-                    "Explosive 1v1 dribbling, cuts inside effectively, high pressing work rate",
-                    "Right foot crossing, aerial duels",
-                    "Sign",
-                    "Watched Kacper Nowak (Warta, 20yo, left-footed RW) vs Raków. Very sharp in 1v1, cuts inside onto his left. Works hard off the ball. Weak right foot and loses headers. Rating 8/10, definitely sign."
-                ),
-                (
-                    "Tomasz Zieliński", "Miedź Legnica", 23, "CDM", "Right",
-                    "vs Wisła Kraków (Home)", 7.2,
-                    "Line-breaking passes, calm under pressure, strong positional awareness",
-                    "Lacks recovery pace in transitions, occasional reckless tackles",
-                    "Monitor",
-                    "Tomasz Zieliński, 23, right-footed CDM from Miedź. Great vision and line-breaking passes against Wisła. Calm on the ball, but a bit slow on counters and dives into tackles. 7.2/10, keep monitoring."
-                ),
-                (
-                    "Marek Kowal", "Górnik Zabrze", 19, "LB", "Left",
-                    "vs Legia Warszawa (Home)", 7.6,
-                    "High stamina, overlapping runs, accurate early crosses",
-                    "Defending the back post, positioning against quick wingers",
-                    "Shortlist",
-                    "Marek Kowal (19, LB, Górnik Zabrze, left-footed). Non-stop running up the flank, dangerous early crosses. Struggled defending the back post vs Legia. 7.6/10, add to shortlist."
-                ),
-            ]
-            conn.executemany("""
-                INSERT INTO scout_reports (
-                    player_name, club, age, position, preferred_foot,
-                    match_context, rating, strengths, weaknesses, recommendation, raw_note
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, samples)
-        conn.commit()
-
-init_db()
+seed_database(reset=False)
 
 # ---------------------------------------------------------
-# 3. PYDANTIC SCHEMA FOR STRUCTURED EXTRACTION
+# 4. PYDANTIC SCHEMA FOR STRUCTURED EXTRACTION
 # ---------------------------------------------------------
 class ScoutReportSchema(BaseModel):
     player_name: str = Field(description="Full name of the player")
@@ -108,7 +85,7 @@ class ScoutReportSchema(BaseModel):
     )
 
 # ---------------------------------------------------------
-# 4. API KEY HANDLING
+# 5. API KEY HANDLING
 # ---------------------------------------------------------
 st.title("Scout Notes to SQL")
 st.caption("Convert unstructured scouting notes into a relational SQLite database and query it using Text-to-SQL.")
@@ -146,7 +123,7 @@ def get_schema_text() -> str:
     return row[0] if row else ""
 
 # ---------------------------------------------------------
-# 5. MAIN TABS
+# 6. MAIN TABS
 # ---------------------------------------------------------
 tab_add, tab_query, tab_db = st.tabs([
     "Add Scout Report (Notes -> SQL)",
@@ -157,15 +134,27 @@ tab_add, tab_query, tab_db = st.tabs([
 # --- TAB 1: NOTES -> STRUCTURED SQL RECORD ---
 with tab_add:
     st.subheader("Extract structured scouting record from free text")
+
+    selected_sample = st.selectbox(
+        "Quick demo: load a sample raw note",
+        options=list(SAMPLE_NOTES.keys()),
+        index=0
+    )
+
+    if selected_sample != st.session_state.get("last_selected_sample"):
+        st.session_state["last_selected_sample"] = selected_sample
+        st.session_state["raw_note_input"] = SAMPLE_NOTES[selected_sample]
+
     raw_note = st.text_area(
         "Paste raw scout note (English or Polish):",
         height=160,
-        placeholder="e.g. Oglądałem Jana Kowalskiego z Lecha II (18 lat, lewonożny lewy obrońca) przeciwko Polonii. Bardzo szybki, dobre wrzutki z biegu, ale słaby w powietrzu i za często łapie kartki. Ocena 7.4/10, warto monitorować."
+        key="raw_note_input",
+        placeholder="Select a sample above or paste your own scouting note..."
     )
 
     if st.button("Extract with AI", type="primary"):
         if not raw_note.strip():
-            st.warning("Please paste a note first.")
+            st.warning("Please select a sample or paste a note first.")
         else:
             client = get_client()
             with st.spinner("Parsing note into structured fields..."):
